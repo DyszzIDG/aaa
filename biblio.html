@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Biblioteca - Panel de bibliotecaria</title>
+  <style>
+    :root{--bg:#f4f6f9;--card:#fff;--accent:#2b6cb0;--muted:#6b7280}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Segoe UI,Arial,Helvetica,sans-serif;margin:0;background:var(--bg);color:#1f2937}
+    header{background:linear-gradient(90deg,#2b6cb0,#2b8be0);color:#fff;padding:18px 24px}
+    .container{max-width:980px;margin:24px auto;padding:16px}
+    .card{background:var(--card);padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(17,24,39,0.06);}
+    .login {display:flex;gap:8px;align-items:center}
+    input[type=text]{padding:10px 12px;border-radius:8px;border:1px solid #e6edf3;outline:none}
+    button{background:var(--accent);color:#fff;border:none;padding:10px 14px;border-radius:8px;cursor:pointer}
+    button.secondary{background:#eef3fb;color:var(--accent);border:1px solid rgba(43,108,176,0.12)}
+    .actions{display:flex;gap:8px;margin-top:12px}
+    .uploader{border:2px dashed #dbe9fb;border-radius:10px;padding:22px;text-align:center;color:var(--muted);cursor:pointer}
+    .uploader.dragover{background:#eaf5ff}
+    .hidden{display:none}
+    .files-list{margin-top:16px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px 8px;text-align:left;border-bottom:1px solid #f2f4f7;font-size:14px}
+    th{color:var(--muted);font-weight:600}
+    .small{font-size:13px;color:var(--muted)}
+    .pill{display:inline-block;padding:6px 8px;border-radius:999px;background:#f3f7fb;color:#1b3a66;font-weight:600}
+    .controls{display:flex;gap:8px}
+    .note{font-size:13px;color:#334155;margin-top:8px}
+    .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .search{padding:8px 10px;border-radius:10px;border:1px solid #e6edf3}
+    .center{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px}
+    @media (max-width:640px){.topbar{flex-direction:column;align-items:stretch}.controls{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <h1>Biblioteca — Panel de administración</h1>
+      <div class="small">Área privada para cargar y gestionar archivos (usuario: <strong>bibliotecaria</strong>).</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card" id="authCard">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0 0 8px 0">Acceder como bibliotecaria</h2>
+          <p class="small">Introduce tu nombre de usuario para acceder al panel de carga. (Demo: usuario = <strong>bibliotecaria</strong>)</p>
+        </div>
+        <div class="login">
+          <input id="usernameInput" type="text" placeholder="Nombre de usuario" aria-label="usuario" />
+          <button id="loginBtn">Entrar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="panelCard" style="margin-top:16px">
+      <div class="topbar">
+        <div>
+          <h2 style="margin:0 0 8px 0">Panel de carga</h2>
+          <div class="small">Arrastra y suelta archivos aquí o haz clic para seleccionar.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="search" class="search" placeholder="Buscar archivo por nombre..." />
+          <button id="logoutBtn" class="secondary">Salir</button>
+        </div>
+      </div>
+
+      <div class="uploader" id="dropzone" tabindex="0">
+        <p><strong>Arrastra archivos</strong> o haz clic para seleccionar</p>
+        <p class="small">Tipos permitidos: cualquier (demo). Tamaño máximo recomendado por archivo: 4 MB.</p>
+        <input id="fileInput" type="file" multiple class="hidden" />
+      </div>
+
+      <div class="note">Nota: en esta demostración los archivos se guardan en memoria y (cuando es posible) su contenido se almacena en localStorage como datos codificados. Evita subir archivos grandes en producción.</div>
+
+      <div class="files-list" id="filesList">
+        <!-- Lista de archivos se renderiza aquí -->
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>Instrucciones rápidas</h3>
+      <ul>
+        <li>Inicia sesión con el nombre de usuario <strong>bibliotecaria</strong> para ver el panel de carga.</li>
+        <li>Sube archivos arrastrando o usando el botón. Podrás descargarlos o eliminarlos desde la lista.</li>
+        <li>Los archivos subidos se mantienen en la sesión y se intenta persistir metadata en localStorage; esto es un ejemplo, no un backend.</li>
+      </ul>
+    </div>
+  </main>
+
+  <script>
+    // Simple demo: muestra panel solo si el usuario es "bibliotecaria" (sin contraseña)
+    const loginBtn = document.getElementById('loginBtn');
+    const usernameInput = document.getElementById('usernameInput');
+    const authCard = document.getElementById('authCard');
+    const panelCard = document.getElementById('panelCard');
+    const logoutBtn = document.getElementById('logoutBtn');
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const filesList = document.getElementById('filesList');
+    const search = document.getElementById('search');
+
+    // In-memory storage of files for demo
+    let files = []; // {id, name, size, type, date, dataUrl (optional)}
+
+    // Try to load metadata from localStorage
+    try{
+      const saved = JSON.parse(localStorage.getItem('biblioteca_files_v1')||'null');
+      if(saved && Array.isArray(saved)){
+        files = saved; // Note: dataUrl may be present
+      }
+    }catch(e){console.warn('No se pudo cargar localStorage',e)}
+
+    function saveMetadata(){
+      try{
+        localStorage.setItem('biblioteca_files_v1', JSON.stringify(files.map(f=>({id:f.id,name:f.name,size:f.size,type:f.type,date:f.date,dataUrl:f.dataUrl?f.dataUrl:null}))))
+      }catch(e){console.warn('No se pudo guardar localStorage',e)}
+    }
+
+    function formatBytes(bytes){
+      if(bytes===0) return '0 B';
+      const k = 1024; const sizes = ['B','KB','MB','GB'];
+      const i = Math.floor(Math.log(bytes)/Math.log(k));
+      return parseFloat((bytes/Math.pow(k,i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function renderList(filter=''){
+      const filtered = files.filter(f=>f.name.toLowerCase().includes(filter.toLowerCase()));
+      if(filtered.length===0){
+        filesList.innerHTML = '<div class="center"><p class="small">No hay archivos en la biblioteca.</p></div>';
+        return;
+      }
+      let html = '<table><thead><tr><th>Nombre</th><th>Tamaño</th><th>Tipo</th><th>Fecha</th><th></th></tr></thead><tbody>';
+      for(const f of filtered){
+        html += `<tr data-id="${f.id}"><td><strong>${escapeHtml(f.name)}</strong><div class="small">${f.id}</div></td><td>${formatBytes(f.size)}</td><td class="small">${escapeHtml(f.type||'—')}</td><td class="small">${new Date(f.date).toLocaleString()}</td><td><div class="controls"><button data-action="download">Descargar</button><button data-action="delete" class="secondary">Eliminar</button></div></td></tr>`
+      }
+      html += '</tbody></table>';
+      filesList.innerHTML = html;
+    }
+
+    function escapeHtml(str){
+      return String(str).replace(/[&<>"']/g, function(s){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s];
+      });
+    }
+
+    // Handle clicks on file actions
+    filesList.addEventListener('click', (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const tr = e.target.closest('tr'); if(!tr) return;
+      const id = tr.dataset.id;
+      const action = btn.dataset.action;
+      const file = files.find(x=>x.id===id);
+      if(!file) return;
+      if(action==='delete'){
+        if(!confirm(`Eliminar "${file.name}"?`)) return;
+        files = files.filter(x=>x.id!==id);
+        saveMetadata(); renderList(search.value);
+      }else if(action==='download'){
+        if(file.dataUrl){
+          // dataUrl available
+          const a = document.createElement('a'); a.href = file.dataUrl; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+        }else{
+          alert('El contenido del archivo no está disponible para descarga en esta demo. Intenta recargar y volver a subir el archivo.');
+        }
+      }
+    });
+
+    // File adding
+    function handleFilesList(fileList){
+      Array.from(fileList).forEach(file => {
+        const id = crypto.randomUUID();
+        const meta = {id, name: file.name, size: file.size, type: file.type, date: Date.now(), dataUrl: null};
+        // Try to read small files as DataURL (so we can download later)
+        const MAX_STORE = 4 * 1024 * 1024; // 4MB
+        if(file.size <= MAX_STORE){
+          const reader = new FileReader();
+          reader.onload = function(ev){
+            meta.dataUrl = ev.target.result; files.unshift(meta); saveMetadata(); renderList(search.value);
+          }
+          reader.onerror = function(){ files.unshift(meta); saveMetadata(); renderList(search.value); }
+          reader.readAsDataURL(file);
+        }else{
+          // Large file: store metadata only
+          files.unshift(meta); saveMetadata(); renderList(search.value);
+        }
+      });
+    }
+
+    // Drag & drop
+    dropzone.addEventListener('click', ()=> fileInput.click());
+    fileInput.addEventListener('change', (e)=>{ handleFilesList(e.target.files); fileInput.value = ''; });
+
+    dropzone.addEventListener('dragenter', (e)=>{ e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragover', (e)=>{ e.preventDefault(); });
+    dropzone.addEventListener('dragleave', (e)=>{ dropzone.classList.remove('dragover'); });
+    dropzone.addEventListener('drop', (e)=>{
+      e.preventDefault(); dropzone.classList.remove('dragover'); if(e.dataTransfer.files && e.dataTransfer.files.length) handleFilesList(e.dataTransfer.files);
+    });
+
+    // Search
+    search.addEventListener('input', ()=> renderList(search.value));
+
+    // Login / Logout
+    loginBtn.addEventListener('click', ()=> doLogin());
+    usernameInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter') doLogin(); });
+    logoutBtn.addEventListener('click', ()=>{ panelCard.classList.add('hidden'); authCard.classList.remove('hidden'); usernameInput.value = ''; filesList.innerHTML=''; });
+
+    function doLogin(){
+      const value = usernameInput.value.trim();
+      if(value.toLowerCase() === 'bibliotecaria'){
+        authCard.classList.add('hidden'); panelCard.classList.remove('hidden'); renderList();
+      }else{
+        alert('Acceso denegado. Este demo sólo permite el usuario "bibliotecaria".');
+      }
+    }
+
+    // Initial render if already logged (simple check)
+    // (No persistence of "logged in" for demo)
+    renderList();
+
+    // Accessibility: allow dropzone keyboard to open file selector
+    dropzone.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' ') fileInput.click(); });
+  </script>
+</body>
+</html>
